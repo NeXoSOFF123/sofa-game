@@ -515,7 +515,7 @@ function draw() {
         } else if (task.stage === 'safe') {
             ctx.font = 'bold 22px Courier New'; ctx.fillText('Введи 4-значный код от сейфа:', 180, 185);
             ctx.fillStyle = '#e1edf6'; ctx.fillRect(330, 230, 300, 60);
-            ctx.fillStyle = INK; ctx.font = 'bold 36px Courier New'; ctx.fillText(userInput || '_ _ _ _', 400
+            ctx.fillStyle = INK; ctx.font = 'bold 36px Courier New'; ctx.fillText(userInput || '_ _ _ _', 400)
             ctx.fillText(userInput || '_ _ _ _', 400, 270);
             ctx.fillStyle = PURPLE; ctx.font = '16px Courier New';
             ctx.fillText('Введи цифры и нажми Enter', 330, 330);
