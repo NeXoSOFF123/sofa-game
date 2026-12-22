@@ -1,0 +1,556 @@
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let SCREEN_W, SCREEN_H;
+const WORLD_W = 2600, WORLD_H = 2200;
+const ROOM_W = 900, ROOM_H = 600;
+const FPS = 60;
+
+function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    SCREEN_W = canvas.width;
+    SCREEN_H = canvas.height;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+const SNOW = '#f0f8ff';
+const INK = '#283049';
+const PURPLE = '#7e77ab';
+const GOLD = '#ffdc7e';
+
+const TASKS = [
+    { title: "Домик №1", question: "Когда мы познакомились?", options: ["4.09", "5.08", "30.09"], correct: 1, code: null, gift: null, done: false, stage: "question" },
+    { title: "Домик №2", question: "Поймай 10 снежинок!", options: [], correct: 0, code: null, gift: null, done: false, stage: "minigame_snow" },
+    { title: "Домик №3", question: "Где мы начали встречаться?", options: ["притяга", "парк", "дома"], correct: 0, code: null, gift: null, done: false, stage: "question" },
+    { title: "Домик №4", question: "Собери пазл!", options: [], correct: 0, code: null, gift: null, done: false, stage: "minigame_puzzle" },
+    { title: "Домик №5", question: "Где был наш первый поцелуй?", options: ["у твоего дома", "притяга", "на остановке"], correct: 1, code: null, gift: null, done: false, stage: "question" },
+];
+
+const GIFTS = [
+    { name: "Клавиатура для iPad", file: "gifts/клавиатура.png" },
+    { name: "Стилус для iPad", file: "gifts/стилус.png" },
+    { name: "Чехол для iPad", file: "gifts/чехол.png" },
+];
+
+// --- МУЗЫКА ---
+const bgMusic = document.getElementById('bgMusic');
+function startMusic() {
+    if (bgMusic && bgMusic.paused) {
+        bgMusic.volume = 0.5;
+        bgMusic.play().catch(() => {});
+    }
+}
+window.addEventListener('click', startMusic, { once: true });
+window.addEventListener('touchstart', startMusic, { once: true });
+window.addEventListener('keydown', startMusic, { once: true });
+
+// --- ЗВУКИ ---
+let audioCtx = null;
+function initAudio() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+function playTone(freqs, duration = 0.3, volume = 0.16) {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freqs[0];
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+}
+const sounds = {
+    chime: () => playTone([880, 1175, 1480], 0.55, 0.2),
+    click: () => playTone([600, 800], 0.08, 0.12),
+    fanfare: () => playTone([523, 659, 784, 1046], 0.8, 0.2),
+};
+
+function roadY(x) {
+    const t = x / WORLD_W;
+    return Math.floor(WORLD_H * 0.50 + 440 * Math.sin(t * Math.PI * 2 - 0.7) + 135 * Math.sin(t * Math.PI * 5));
+}
+
+let groundCanvas = null;
+let houses = [];
+let objects = [];
+
+function makeTree(size, variant = 0) {
+    const w = Math.floor(size * 1.25);
+    const h = Math.floor(size * 1.75);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    const cx = Math.floor(w / 2);
+    g.fillStyle = 'rgba(119,152,174,0.25)';
+    g.beginPath(); g.ellipse(cx, h - 13, size / 2, 5, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgb(111,78,65)'; g.fillRect(cx - 4, h - 25, 8, 20);
+    g.fillStyle = 'rgb(151,111,87)'; g.fillRect(cx - 2, h - 24, 2, 16);
+    const greens = [['rgb(24,77,70)', 'rgb(41,111,88)'], ['rgb(30,85,78)', 'rgb(49,121,97)'], ['rgb(34,91,79)', 'rgb(54,128,100)']];
+    const [dark, light] = greens[variant % greens.length];
+    const tiers = [[3, size * 0.45], [size * 0.18, size * 0.65], [size * 0.42, size * 0.75]];
+    for (let tier = 0; tier < tiers.length; tier++) {
+        const [top, half] = tiers[tier];
+        const bottom = Math.min(h - 16, top + size * 0.64);
+        g.fillStyle = dark; g.beginPath(); g.moveTo(cx, top); g.lineTo(cx - half, bottom); g.lineTo(cx + half, bottom); g.closePath(); g.fill();
+        g.fillStyle = light; g.beginPath(); g.moveTo(cx, top + 5); g.lineTo(cx - half / 2, bottom - 3); g.lineTo(cx, bottom - 5); g.closePath(); g.fill();
+        g.strokeStyle = 'rgb(218,239,249)'; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(cx - half / 2, top + size * 0.27); g.lineTo(cx + half / 3, top + size * 0.27 + 2); g.stroke();
+        if (tier < 2) {
+            g.lineWidth = 2; g.beginPath(); g.moveTo(cx - half / 3, bottom - 11); g.lineTo(cx + half / 2, bottom - 9); g.stroke();
+        }
+    }
+    return c;
+}
+
+function makeHouse() {
+    const w = 100, h = 100;
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgb(205,170,125)'; g.fillRect(10, 35, 80, 55);
+    g.fillStyle = 'rgb(180,140,95)'; g.fillRect(10, 35, 80, 5);
+    g.fillStyle = 'rgb(120,60,60)'; g.beginPath(); g.moveTo(5, 35); g.lineTo(50, 5); g.lineTo(95, 35); g.closePath(); g.fill();
+    g.fillStyle = 'rgb(150,80,80)'; g.beginPath(); g.moveTo(50, 5); g.lineTo(95, 35); g.lineTo(80, 35); g.lineTo(50, 15); g.closePath(); g.fill();
+    g.strokeStyle = 'rgb(245,250,255)'; g.lineWidth = 4; g.beginPath(); g.moveTo(15, 30); g.lineTo(50, 8); g.lineTo(90, 30); g.stroke();
+    g.fillStyle = 'rgb(110,70,40)'; g.fillRect(40, 60, 20, 35);
+    g.fillStyle = 'rgb(255,240,150)'; g.fillRect(62, 48, 18, 16);
+    return c;
+}
+
+function buildWorld() {
+    groundCanvas = document.createElement('canvas');
+    groundCanvas.width = WORLD_W; groundCanvas.height = WORLD_H;
+    const g = groundCanvas.getContext('2d');
+    g.fillStyle = 'rgb(220,237,247)'; g.fillRect(0, 0, WORLD_W, WORLD_H);
+    const snowColors = ['rgb(229,241,249)', 'rgb(211,230,242)', 'rgb(239,247,251)', 'rgb(205,225,239)'];
+    for (let i = 0; i < 2600; i++) {
+        g.fillStyle = snowColors[Math.floor(Math.random() * snowColors.length)];
+        g.beginPath(); g.arc(Math.random() * WORLD_W, Math.random() * WORLD_H, 1 + Math.random() * 4, 0, Math.PI * 2); g.fill();
+    }
+    const pathPoints = [];
+    for (let x = 0; x <= WORLD_W; x += 7) pathPoints.push([x, roadY(x)]);
+    for (const [w, col] of [[112, 'rgb(178,207,226)'], [94, 'rgb(194,219,235)'], [78, 'rgb(207,228,240)']]) {
+        g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round';
+        g.beginPath(); pathPoints.forEach((p, idx) => { if (idx === 0) g.moveTo(p[0], p[1]); else g.lineTo(p[0], p[1]); }); g.stroke();
+    }
+    houses = [];
+    TASKS.forEach((task, i) => {
+        const x = 400 + i * 500; const y = roadY(x) - 40;
+        houses.push({ x, y, sprite: makeHouse(), task });
+    });
+    objects = [];
+    let attempts = 0;
+    while (objects.length < 260 && attempts < 12000) {
+        attempts++;
+        const x = 35 + Math.random() * (WORLD_W - 70);
+        const y = 55 + Math.random() * (WORLD_H - 105);
+        if (Math.abs(y - roadY(x)) < 115) continue;
+        if (houses.some(h => Math.hypot(x - h.x, y - h.y) < 140)) continue;
+        const roll = Math.random();
+        if (roll < 0.69) {
+            const size = 35 + Math.floor(Math.random() * 27);
+            const sprite = makeTree(size, Math.floor(Math.random() * 3));
+            objects.push({ x, y, sprite, radius: size * 0.34, kind: 'tree' });
+        }
+    }
+}
+
+function drawRoom(g, task, timeNow) {
+    g.fillStyle = 'rgb(42,29,52)'; g.fillRect(0, 0, ROOM_W, ROOM_H);
+    g.fillStyle = 'rgb(92,58,42)'; g.fillRect(0, 330, ROOM_W, ROOM_H - 330);
+    g.fillStyle = 'rgb(240,248,255)'; g.fillRect(70, 70, 190, 140);
+    g.strokeStyle = 'rgb(120,80,60)'; g.lineWidth = 6; g.strokeRect(70, 70, 190, 140);
+    const treeX = 700, treeY = 330;
+    g.fillStyle = 'rgb(100,65,40)'; g.fillRect(treeX - 10, treeY - 25, 20, 30);
+    const trees = [[110, 80, 'rgb(24,90,70)'], [85, 70, 'rgb(30,110,84)'], [60, 60, 'rgb(38,125,95)']];
+    trees.forEach(([w, h, col], i) => {
+        const top = treeY - 80 - i * 55;
+        g.fillStyle = col; g.beginPath(); g.moveTo(treeX, top); g.lineTo(treeX - w / 2, top + h); g.lineTo(treeX + w / 2, top + h); g.closePath(); g.fill();
+    });
+    g.fillStyle = 'rgb(130,85,50)'; g.fillRect(180, 360, 160, 70);
+    g.fillStyle = 'rgb(90,95,110)'; g.fillRect(620, 390, 90, 90);
+    g.fillStyle = 'rgb(110,70,40)'; g.fillRect(30, 330, 76, 150);
+}
+
+function makeCharacterCanvas(name) {
+    const c = document.createElement('canvas'); c.width = 32; c.height = 42;
+    const g = c.getContext('2d');
+    const skin = 'rgb(246,204,176)';
+    const outline = 'rgb(65,53,66)';
+    const boot = 'rgb(71,69,84)';
+    let coatDark, coat, coatLight, scarf, hat;
+    if (name === 'jack') {
+        coatDark = 'rgb(48,91,151)'; coat = 'rgb(66,126,195)'; coatLight = 'rgb(104,164,219)'; scarf = 'rgb(231,196,109)'; hat = 'rgb(50,91,139)';
+    } else {
+        coatDark = 'rgb(174,76,124)'; coat = 'rgb(221,112,158)'; coatLight = 'rgb(244,159,190)'; scarf = 'rgb(242,211,222)'; hat = 'rgb(193,104,148)';
+    }
+    g.fillStyle = outline; g.fillRect(7, 17, 18, 13);
+    g.fillStyle = coatDark; g.fillRect(8, 18, 16, 12);
+    g.fillStyle = coat; g.fillRect(9, 18, 13, 10);
+    g.fillStyle = coatLight; g.fillRect(10, 19, 4, 7);
+    g.fillStyle = 'rgb(61,69,91)'; g.fillRect(10, 27, 5, 8); g.fillRect(18, 27, 5, 8);
+    g.fillStyle = boot; g.fillRect(8, 34, 8, 5); g.fillRect(17, 34, 8, 5);
+    g.fillStyle = skin; g.fillRect(11, 5, 11, 12);
+    g.fillStyle = outline; g.fillRect(13, 9, 2, 2); g.fillRect(19, 9, 2, 2);
+    g.fillStyle = outline; g.fillRect(9, 2, 15, 4);
+    g.fillStyle = hat; g.fillRect(10, 1, 13, 4);
+    g.fillStyle = scarf; g.fillRect(10, 16, 12, 4);
+    return c;
+}
+
+const jackSprite = makeCharacterCanvas('jack');
+const sofaSprite = makeCharacterCanvas('sofa');
+
+let scene = 'world';
+let currentHouse = null;
+let sofaPos = { x: 150, y: 0 };
+let jackPos = { x: 115, y: 0 };
+let facing = { x: 1, y: 0 };
+let camera = { x: 0, y: 0 };
+let activeHouse = null;
+let userInput = '';
+let messageText = null;
+let messageTimer = 0;
+let finalScreen = false;
+let fadeAlpha = 0;
+let fadeTarget = 0;
+let safeAnim = null;
+let fireworks = [];
+let snowflakes = [];
+let snowCaught = 0;
+let snowSpawn = 0;
+let puzzleTiles = [];
+let puzzleSelected = null;
+let puzzleMoves = 0;
+let roomSofa = { x: ROOM_W / 2, y: 480 };
+let roomJack = { x: ROOM_W / 2 - 35, y: 492 };
+let minigameActive = null;
+
+function initGame() {
+    initAudio();
+    buildWorld();
+    sofaPos.y = roadY(150);
+    jackPos.y = sofaPos.y + 12;
+    const giftPool = [...GIFTS];
+    houses.forEach(h => {
+        if (h.task.stage === 'question') {
+            h.task.code = String(Math.floor(1000 + Math.random() * 9000));
+            h.task.gift = giftPool.length ? giftPool.pop() : null;
+        }
+    });
+    snowflakes = [];
+    for (let i = 0; i < 120; i++) {
+        snowflakes.push({ x: Math.random() * SCREEN_W, y: Math.random() * SCREEN_H, speed: 30 + Math.random() * 50, drift: 10 + Math.random() * 20, size: 1 + Math.floor(Math.random() * 3), phase: Math.random() * Math.PI * 2 });
+    }
+}
+
+const keys = {};
+window.addEventListener('keydown', e => {
+    keys[e.key] = true;
+    if (e.key === 'Enter') handleEnter();
+    if (e.key === 'Escape') handleEscape();
+});
+window.addEventListener('keyup', e => keys[e.key] = false);
+
+canvas.addEventListener('click', e => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    if (minigameActive === 'snow') {
+        for (let i = snowflakes.length - 1; i >= 0; i--) {
+            const f = snowflakes[i];
+            if (Math.hypot(mx - f.x, my - f.y) < f.size + 10) {
+                snowflakes.splice(i, 1);
+                snowCaught++;
+                sounds.chime();
+                if (snowCaught >= 10) minigameActive = null;
+                break;
+            }
+        }
+    } else if (minigameActive === 'puzzle') {
+        const cell = 90;
+        const startX = (SCREEN_W - 4 * cell) / 2;
+        const startY = (SCREEN_H - 4 * cell) / 2 - 20;
+        const gx = Math.floor((mx - startX) / cell);
+        const gy = Math.floor((my - startY) / cell);
+        if (gx >= 0 && gx < 4 && gy >= 0 && gy < 4) {
+            const idx = gy * 4 + gx;
+            if (puzzleSelected === null) puzzleSelected = idx;
+            else {
+                [puzzleTiles[puzzleSelected], puzzleTiles[idx]] = [puzzleTiles[idx], puzzleTiles[puzzleSelected]];
+                puzzleSelected = null; puzzleMoves++; sounds.click();
+                if (puzzleTiles.every((v, i) => v === i)) minigameActive = null;
+            }
+        }
+    }
+});
+
+function handleEscape() {
+    if (activeHouse) { activeHouse = null; userInput = ''; }
+    else if (safeAnim) safeAnim = null;
+    else if (minigameActive) minigameActive = null;
+}
+
+function handleEnter() {
+    if (safeAnim) { safeAnim = null; return; }
+    if (minigameActive) return;
+    if (scene === 'world') {
+        if (finalScreen) { location.reload(); return; }
+        let nearest = null, nearestDist = 9999;
+        for (const h of houses) {
+            if (h.task.done) continue;
+            const d = Math.hypot(sofaPos.x - h.x, sofaPos.y - h.y);
+            if (d < 120 && d < nearestDist) { nearest = h; nearestDist = d; }
+        }
+        if (nearest) {
+            currentHouse = nearest; scene = 'house'; fadeAlpha = 255; fadeTarget = 0;
+            roomSofa = { x: ROOM_W / 2, y: 480 };
+            roomJack = { x: ROOM_W / 2 - 35, y: 492 };
+        }
+    } else if (scene === 'house') {
+        const task = currentHouse.task;
+        if (activeHouse) {
+            if (task.stage === 'safe') {
+                if (userInput === task.code) {
+                    task.done = true; task.stage = 'done'; sounds.chime();
+                    if (task.gift) safeAnim = { name: task.gift.name, file: task.gift.file, t: 0 };
+                    activeHouse = null; userInput = '';
+                } else { messageText = 'Неверный код, попробуй ещё раз.'; messageTimer = 2; userInput = ''; }
+            }
+            return;
+        }
+        const dxTable = Math.hypot(roomSofa.x - 260, roomSofa.y - 430);
+        const dxSafe = Math.hypot(roomSofa.x - 665, roomSofa.y - 440);
+        const dxDoor = Math.hypot(roomSofa.x - 68, roomSofa.y - 420);
+        if (dxTable < 80) {
+            if (task.stage === 'question') { activeHouse = currentHouse; userInput = ''; }
+            else if (task.stage === 'minigame_snow') { minigameActive = 'snow'; snowCaught = 0; snowflakes = []; snowSpawn = 0; }
+            else if (task.stage === 'minigame_puzzle') {
+                minigameActive = 'puzzle';
+                puzzleTiles = Array.from({ length: 16 }, (_, i) => i);
+                for (let i = puzzleTiles.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [puzzleTiles[i], puzzleTiles[j]] = [puzzleTiles[j], puzzleTiles[i]]; }
+                puzzleSelected = null; puzzleMoves = 0;
+            } else { messageText = 'Ты уже ответила на вопрос. Иди к сейфу!'; messageTimer = 2; }
+        } else if (dxSafe < 80) {
+            if (task.stage === 'safe') { activeHouse = currentHouse; userInput = ''; }
+            else if (task.stage === 'question') { messageText = 'Сначала ответь на вопрос у стола!'; messageTimer = 2; }
+            else if (task.stage === 'minigame_snow' || task.stage === 'minigame_puzzle') { messageText = 'Сначала пройди мини-игру у стола!'; messageTimer = 2; }
+            else { messageText = 'Сейф уже открыт, подарок получен!'; messageTimer = 2; }
+        } else if (dxDoor < 80) { scene = 'world'; currentHouse = null; fadeAlpha = 255; fadeTarget = 0; }
+    }
+}
+
+let lastTime = performance.now();
+let walkPhase = 0;
+
+function update(dt) {
+    if (messageTimer > 0) messageTimer -= dt;
+    if (fadeAlpha !== fadeTarget) {
+        if (fadeAlpha < fadeTarget) fadeAlpha = Math.min(fadeTarget, fadeAlpha + 600 * dt);
+        else fadeAlpha = Math.max(fadeTarget, fadeAlpha - 600 * dt);
+    }
+    if (safeAnim) safeAnim.t += dt;
+
+    const canMove = !activeHouse && !safeAnim && !finalScreen && !minigameActive && fadeAlpha < 20;
+    if (canMove) {
+        if (scene === 'world') {
+            let dx = 0, dy = 0;
+            if (keys['ArrowRight'] || keys['d'] || keys['D']) dx += 1;
+            if (keys['ArrowLeft'] || keys['a'] || keys['A']) dx -= 1;
+            if (keys['ArrowDown'] || keys['s'] || keys['S']) dy += 1;
+            if (keys['ArrowUp'] || keys['w'] || keys['W']) dy -= 1;
+            if (dx || dy) {
+                const len = Math.hypot(dx, dy); dx /= len; dy /= len;
+                facing = { x: dx, y: dy };
+                sofaPos.x = Math.max(20, Math.min(WORLD_W - 20, sofaPos.x + dx * 190 * dt));
+                sofaPos.y = Math.max(25, Math.min(WORLD_H - 25, sofaPos.y + dy * 190 * dt));
+                walkPhase += dt * 10;
+            }
+            const tx = sofaPos.x - facing.x * 38, ty = sofaPos.y - facing.y * 38 + 8;
+            jackPos.x += (tx - jackPos.x) * Math.min(1, dt * 5);
+            jackPos.y += (ty - jackPos.y) * Math.min(1, dt * 5);
+        } else {
+            let dx = 0, dy = 0;
+            if (keys['ArrowRight'] || keys['d'] || keys['D']) dx += 1;
+            if (keys['ArrowLeft'] || keys['a'] || keys['A']) dx -= 1;
+            if (keys['ArrowDown'] || keys['s'] || keys['S']) dy += 1;
+            if (keys['ArrowUp'] || keys['w'] || keys['W']) dy -= 1;
+            if (dx || dy) {
+                const len = Math.hypot(dx, dy); dx /= len; dy /= len;
+                facing = { x: dx, y: dy };
+                roomSofa.x = Math.max(110, Math.min(ROOM_W - 30, roomSofa.x + dx * 180 * dt));
+                roomSofa.y = Math.max(400, Math.min(ROOM_H - 30, roomSofa.y + dy * 180 * dt));
+                walkPhase += dt * 10;
+            }
+            const tx = roomSofa.x - facing.x * 38, ty = roomSofa.y - facing.y * 38 + 8;
+            roomJack.x += (tx - roomJack.x) * Math.min(1, dt * 5);
+            roomJack.y += (ty - roomJack.y) * Math.min(1, dt * 5);
+        }
+    }
+
+    for (const f of snowflakes) {
+        f.y += f.speed * dt;
+        f.x += Math.sin(performance.now() / 1000 * 2 + f.phase) * f.drift * dt;
+        if (f.y > SCREEN_H + 10) { f.y = -10; f.x = Math.random() * SCREEN_W; }
+        f.x = ((f.x % SCREEN_W) + SCREEN_W) % SCREEN_W;
+    }
+
+    if (minigameActive === 'snow') {
+        snowSpawn -= dt;
+        if (snowSpawn <= 0 && snowflakes.length < 15) {
+            snowSpawn = 0.3 + Math.random() * 0.5;
+            snowflakes.push({ x: 50 + Math.random() * (SCREEN_W - 100), y: -20, speed: 40 + Math.random() * 40, drift: 20 + Math.random() * 30, size: 8 + Math.floor(Math.random() * 8), phase: Math.random() * Math.PI * 2 });
+        }
+    }
+
+    const doneCount = houses.filter(h => h.task.done).length;
+    if (doneCount === houses.length && !activeHouse && !safeAnim && !minigameActive && !finalScreen) {
+        finalScreen = true; sounds.fanfare();
+        for (let i = 0; i < 50; i++) {
+            fireworks.push({ x: SCREEN_W * 0.2 + Math.random() * SCREEN_W * 0.6, y: 100 + Math.random() * 300, vx: -50 + Math.random() * 100, vy: -100 + Math.random() * 80, color: ['#ff6464', '#64ff64', '#6464ff', '#ffff64', '#ff64ff'][Math.floor(Math.random() * 5)], life: 0.5 + Math.random() });
+        }
+    }
+
+    for (let i = fireworks.length - 1; i >= 0; i--) {
+        const fw = fireworks[i]; fw.x += fw.vx * dt; fw.y += fw.vy * dt; fw.vy += 200 * dt; fw.life -= dt;
+        if (fw.life <= 0) fireworks.splice(i, 1);
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, SCREEN_W, SCREEN_H);
+    if (scene === 'world') {
+        const camX = Math.max(0, Math.min(WORLD_W - SCREEN_W, sofaPos.x - SCREEN_W / 2));
+        const camY = Math.max(0, Math.min(WORLD_H - SCREEN_H, sofaPos.y - SCREEN_H / 2));
+        camera.x += (camX - camera.x) * 0.1; camera.y += (camY - camera.y) * 0.1;
+        ctx.drawImage(groundCanvas, camera.x, camera.y, SCREEN_W, SCREEN_H, 0, 0, SCREEN_W, SCREEN_H);
+        for (const h of houses) {
+            const sx = h.x - camera.x, sy = h.y - camera.y;
+            if (sx > -120 && sx < SCREEN_W + 120 && sy > -120 && sy < SCREEN_H + 120) ctx.drawImage(h.sprite, sx - h.sprite.width / 2, sy - h.sprite.height);
+        }
+        for (const obj of objects) {
+            const sx = obj.x - camera.x, sy = obj.y - camera.y;
+            if (sx > -90 && sx < SCREEN_W + 90 && sy > -100 && sy < SCREEN_H + 100) ctx.drawImage(obj.sprite, sx - obj.sprite.width / 2, sy - obj.sprite.height);
+        }
+        ctx.drawImage(jackSprite, jackPos.x - camera.x - 16, jackPos.y - camera.y - 36);
+        ctx.drawImage(sofaSprite, sofaPos.x - camera.x - 16, sofaPos.y - camera.y - 36);
+        for (const f of snowflakes) { ctx.fillStyle = '#f7fbff'; ctx.beginPath(); ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2); ctx.fill(); }
+        const doneCount = houses.filter(h => h.task.done).length;
+        ctx.fillStyle = 'rgba(35,49,77,0.9)'; ctx.fillRect(14, 14, 282, 50);
+        ctx.fillStyle = SNOW; ctx.font = 'bold 18px Courier New'; ctx.fillText(`Домики: ${doneCount} / ${houses.length}`, 29, 45);
+    } else {
+        drawRoom(ctx, currentHouse.task, performance.now() / 1000);
+        ctx.drawImage(jackSprite, roomJack.x - 16, roomJack.y - 36);
+        ctx.drawImage(sofaSprite, roomSofa.x - 16, roomSofa.y - 36);
+    }
+
+    if (activeHouse) {
+        const task = activeHouse.task;
+        ctx.fillStyle = 'rgba(18,28,51,0.72)'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+        ctx.fillStyle = '#f6f9fd'; ctx.fillRect(130, 60, 700, 520);
+        ctx.fillStyle = INK; ctx.font = 'bold 36px Courier New'; ctx.fillText(task.title, 180, 105);
+        if (task.stage === 'question') {
+            ctx.font = 'bold 24px Courier New'; ctx.fillText(task.question, 180, 170);
+            task.options.forEach((opt, i) => {
+                const y = 230 + i * 70;
+                ctx.fillStyle = '#e1edf6'; ctx.fillRect(230, y, 500, 54);
+                ctx.fillStyle = INK; ctx.font = 'bold 22px Courier New'; ctx.fillText(`${i + 1}. ${opt}`, 260, y + 34);
+            });
+        } else if (task.stage === 'safe') {
+            ctx.font = 'bold 22px Courier New'; ctx.fillText('Введи 4-значный код от сейфа:', 180, 185);
+            ctx.fillStyle = '#e1edf6'; ctx.fillRect(330, 230, 300, 60);
+            ctx.fillStyle = INK; ctx.font = 'bold 36px Courier New'; ctx.fillText(userInput || '_ _ _ _', 400, 270);
+        }
+    }
+
+    if (minigameActive === 'snow') {
+        ctx.fillStyle = '#141e3c'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+        for (const f of snowflakes) { ctx.fillStyle = '#f7fbff'; ctx.beginPath(); ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = SNOW; ctx.font = 'bold 36px Courier New'; ctx.fillText('Поймай снежинки!', SCREEN_W / 2 - 160, 50);
+        ctx.fillStyle = GOLD; ctx.font = 'bold 24px Courier New'; ctx.fillText(`Поймано: ${snowCaught} / 10`, SCREEN_W / 2 - 80, 100);
+    }
+
+    if (minigameActive === 'puzzle') {
+        ctx.fillStyle = '#141e3c'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+        const cell = 90; const startX = (SCREEN_W - 4 * cell) / 2; const startY = (SCREEN_H - 4 * cell) / 2 - 20;
+        puzzleTiles.forEach((val, i) => {
+            const gx = i % 4, gy = Math.floor(i / 4);
+            const x = startX + gx * cell, y = startY + gy * cell;
+            ctx.fillStyle = (i === puzzleSelected) ? '#ffdc64' : '#6496c8';
+                        ctx.fillRect(x + 2, y + 2, cell - 4, cell - 4);
+            ctx.fillStyle = INK; ctx.font = 'bold 36px Courier New';
+            ctx.fillText(String(val + 1), x + cell / 2 - 10, y + cell / 2 + 10);
+        });
+        ctx.fillStyle = SNOW; ctx.font = 'bold 36px Courier New';
+        ctx.fillText('Собери пазл!', SCREEN_W / 2 - 110, 50);
+        ctx.fillStyle = GOLD; ctx.font = 'bold 24px Courier New';
+        ctx.fillText(`Ходов: ${puzzleMoves}`, SCREEN_W / 2 - 60, 100);
+    }
+
+    if (safeAnim) {
+        ctx.fillStyle = 'rgba(12,18,36,0.86)'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+        ctx.fillStyle = '#f8fafd'; ctx.fillRect(140, 80, 680, 480);
+        if (safeAnim.t < 0.8) {
+            ctx.fillStyle = '#5a5f6e'; ctx.fillRect(SCREEN_W / 2 - 90, 190, 180, 180);
+            ctx.fillStyle = INK; ctx.font = 'bold 24px Courier New';
+            ctx.fillText('Сейф открывается...', SCREEN_W / 2 - 130, 440);
+        } else {
+            ctx.fillStyle = '#3c8c50'; ctx.font = 'bold 36px Courier New';
+            ctx.fillText('Подарок получен!', SCREEN_W / 2 - 150, 130);
+            ctx.fillStyle = 'rgb(231,119,159)';
+            ctx.beginPath(); ctx.arc(SCREEN_W / 2 - 20, 280, 25, 0, Math.PI * 2); ctx.arc(SCREEN_W / 2 + 20, 280, 25, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(SCREEN_W / 2 - 45, 290); ctx.lineTo(SCREEN_W / 2, 350); ctx.lineTo(SCREEN_W / 2 + 45, 290); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = INK; ctx.font = 'bold 24px Courier New';
+            ctx.fillText(safeAnim.name, SCREEN_W / 2 - 120, 460);
+            ctx.fillStyle = PURPLE; ctx.font = '16px Courier New';
+            ctx.fillText('Нажми Enter, чтобы продолжить', SCREEN_W / 2 - 140, 520);
+        }
+    }
+
+    if (messageText && messageTimer > 0) {
+        ctx.fillStyle = 'rgba(35,49,77,0.9)'; ctx.fillRect(SCREEN_W / 2 - 250, SCREEN_H - 100, 500, 40);
+        ctx.fillStyle = SNOW; ctx.font = 'bold 20px Courier New';
+        ctx.fillText(messageText, SCREEN_W / 2 - 220, SCREEN_H - 70);
+    }
+
+    if (finalScreen) {
+        ctx.fillStyle = 'rgba(19,28,51,0.88)'; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+        ctx.fillStyle = '#f8fafd'; ctx.fillRect(100, 125, 760, 390);
+        ctx.fillStyle = '#4d5b8f'; ctx.font = 'bold 36px Courier New';
+        ctx.fillText('С Новым годом!', SCREEN_W / 2 - 150, 195);
+        ctx.fillStyle = INK; ctx.font = 'bold 22px Courier New';
+        const msg = 'Софа, с Новым Годом! Ты — моё самое большое счастье. Ты собрала все подарки: стилус, чехол и клавиатура для твоего нового iPad. Я люблю тебя. — Ваня';
+        const words = msg.split(' ');
+        let line = ''; let y = 260;
+        for (const w of words) {
+            const test = line + w + ' ';
+            if (ctx.measureText(test).width > 590) { ctx.fillText(line, 185, y); line = w + ' '; y += 30; }
+            else line = test;
+        }
+        ctx.fillText(line, 185, y);
+        ctx.fillStyle = PURPLE; ctx.font = '16px Courier New';
+        ctx.fillText('Нажми Enter, чтобы закончить', SCREEN_W / 2 - 140, 455);
+        for (const fw of fireworks) { ctx.fillStyle = fw.color; ctx.beginPath(); ctx.arc(fw.x, fw.y, 3, 0, Math.PI * 2); ctx.fill(); }
+    }
+
+    if (fadeAlpha > 0) {
+        ctx.fillStyle = `rgba(0,0,0,${fadeAlpha / 255})`;
+        ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+    }
+}
+
+function gameLoop(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+initGame();
+requestAnimationFrame(gameLoop);
