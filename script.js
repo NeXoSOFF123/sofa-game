@@ -39,7 +39,7 @@ const PURPLE = '#7e77ab';
 const GOLD = '#ffdc7e';
 
 const TASKS = [
-    { title: "Домик №1", question: "Когда мы познакомились?", options: ["4.09", "05.09", "30.09"], correct: 1, code: null, gift: null, done: false, stage: "question" },
+    { title: "Домик №1", question: "Когда мы познакомились?", options: ["4.09", "05.09", "30.09"], correct: 2, code: null, gift: null, done: false, stage: "question" },
     { title: "Домик №2", question: "Поймай 10 снежинок!", options: [], correct: 0, code: null, gift: null, done: false, stage: "minigame_snow" },
     { title: "Домик №3", question: "Где мы начали встречаться?", options: ["притяга", "парк", "дома"], correct: 0, code: null, gift: null, done: false, stage: "question" },
     { title: "Домик №4", question: "Собери пазл!", options: [], correct: 0, code: null, gift: null, done: false, stage: "minigame_puzzle" },
@@ -1117,6 +1117,20 @@ function draw() {
             ctx.fillText('Нажми на экран или Enter, чтобы продолжить', LOGIC_W / 2, 515);
             ctx.textAlign = 'left';
         }
+    }
+
+    // Постоянная плашка с кодом от сейфа, пока сейф в этом домике не открыт
+    if (scene === 'house' && currentHouse && currentHouse.task.stage === 'safe' && !safeAnim && !finalScreen) {
+        ctx.fillStyle = 'rgba(35,49,77,0.92)';
+        ctx.fillRect(LOGIC_W - 310, 8, 296, 44);
+        ctx.strokeStyle = GOLD;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(LOGIC_W - 310, 8, 296, 44);
+        ctx.fillStyle = GOLD;
+        ctx.font = 'bold 20px Courier New';
+        ctx.textAlign = 'center';
+        ctx.fillText(`Код от сейфа: ${currentHouse.task.code}`, LOGIC_W - 162, 37);
+        ctx.textAlign = 'left';
     }
 
     if (messageText && messageTimer > 0) {
