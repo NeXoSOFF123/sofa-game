@@ -24,8 +24,10 @@ function resizeCanvas() {
     offsetY = (canvas.height - LOGIC_H * scale) / 2;
     joystick.baseX = 120;
     joystick.baseY = LOGIC_H - 130;
-    joystick.knobX = joystick.baseX;
-    joystick.knobY = joystick.baseY;
+    if (!joystick.active) {
+        joystick.knobX = joystick.baseX;
+        joystick.knobY = joystick.baseY;
+    }
     enterBtn.x = LOGIC_W - 100;
     enterBtn.y = LOGIC_H - 130;
 }
@@ -50,23 +52,45 @@ const GIFTS = [
     { name: "Чехол для iPad", file: "gifts/чехол.png" },
 ];
 
+const giftImages = {};
+GIFTS.forEach(g => {
+    const img = new Image();
+    img.src = encodeURI(g.file);
+    giftImages[g.file] = img;
+});
+
 const bgMusic = document.getElementById('bgMusic');
+let audioCtx = null;
+
+function initAudio() {
+    if (!audioCtx) {
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtor) audioCtx = new AudioCtor();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+    }
+}
+
 function startMusic() {
+    initAudio();
     if (bgMusic && bgMusic.paused) {
         bgMusic.volume = 0.5;
         bgMusic.play().catch(() => {});
     }
 }
-window.addEventListener('click', startMusic, { once: true });
-window.addEventListener('touchstart', startMusic, { once: true });
-window.addEventListener('keydown', startMusic, { once: true });
 
-let audioCtx = null;
-function initAudio() {
-    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function unlockMedia() {
+    startMusic();
 }
+window.addEventListener('pointerdown', unlockMedia, { once: true, passive: true });
+window.addEventListener('touchstart', unlockMedia, { once: true, passive: true });
+window.addEventListener('click', unlockMedia, { once: true, passive: true });
+window.addEventListener('keydown', unlockMedia, { once: true, passive: true });
+
 function playTone(freqs, duration = 0.3, volume = 0.16) {
-    if (!audioCtx) return;
+    if (!audioCtx) initAudio();
+    if (!audioCtx || audioCtx.state !== 'running') return;
     const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
@@ -79,6 +103,7 @@ function playTone(freqs, duration = 0.3, volume = 0.16) {
     osc.start(now);
     osc.stop(now + duration);
 }
+
 const sounds = {
     chime: () => playTone([880, 1175, 1480], 0.55, 0.2),
     click: () => playTone([600, 800], 0.08, 0.12),
@@ -105,7 +130,11 @@ function makeTree(size, variant = 0) {
     g.beginPath(); g.ellipse(cx, h - 13, size / 2, 5, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = 'rgb(111,78,65)'; g.fillRect(cx - 4, h - 25, 8, 20);
     g.fillStyle = 'rgb(151,111,87)'; g.fillRect(cx - 2, h - 24, 2, 16);
-    const greens = [['rgb(24,77,70)', 'rgb(41,111,88)'], ['rgb(30,85,78)', 'rgb(49,121,97)'], ['rgb(34,91,79)', 'rgb(54,128,100)']];
+    const greens = [
+        ['rgb(24,77,70)', 'rgb(41,111,88)'],
+        ['rgb(30,85,78)', 'rgb(49,121,97)'],
+        ['rgb(34,91,79)', 'rgb(54,128,100)']
+    ];
     const [dark, light] = greens[variant % greens.length];
     const tiers = [[3, size * 0.45], [size * 0.18, size * 0.65], [size * 0.42, size * 0.75]];
     for (let tier = 0; tier < tiers.length; tier++) {
@@ -175,11 +204,9 @@ function buildWorld() {
 }
 
 function drawRoom(g, task, timeNow) {
-    // Стены и пол
     g.fillStyle = 'rgb(42,29,52)'; g.fillRect(0, 0, ROOM_W, ROOM_H);
     g.fillStyle = 'rgb(92,58,42)'; g.fillRect(0, 330, ROOM_W, ROOM_H - 330);
 
-    // Окно со снегом
     g.fillStyle = 'rgb(240,248,255)'; g.fillRect(70, 70, 190, 140);
     g.strokeStyle = 'rgb(120,80,60)'; g.lineWidth = 6; g.strokeRect(70, 70, 190, 140);
     for (let i = 0; i < 8; i++) {
@@ -187,7 +214,6 @@ function drawRoom(g, task, timeNow) {
         g.beginPath(); g.arc(95 + (i * 31) % 160, 90 + (i * 17) % 110, 3, 0, Math.PI * 2); g.fill();
     }
 
-    // Гирлянды
     const colors = ['rgb(255,90,90)', 'rgb(255,220,90)', 'rgb(90,220,120)', 'rgb(90,170,255)', 'rgb(220,110,255)'];
     for (let i = 0; i < 18; i++) {
         const x = 20 + i * 52;
@@ -197,7 +223,6 @@ function drawRoom(g, task, timeNow) {
         g.beginPath(); g.arc(x, y, pulse, 0, Math.PI * 2); g.fill();
     }
 
-    // Ёлка
     const treeX = 700, treeY = 330;
     g.fillStyle = 'rgb(100,65,40)'; g.fillRect(treeX - 10, treeY - 25, 20, 30);
     const trees = [[110, 80, 'rgb(24,90,70)'], [85, 70, 'rgb(30,110,84)'], [60, 60, 'rgb(38,125,95)']];
@@ -209,7 +234,7 @@ function drawRoom(g, task, timeNow) {
         g.fillStyle = colors[Math.floor(Math.random() * colors.length)];
         g.beginPath(); g.arc(treeX + Math.sin(i * 2) * 30, treeY - 55 - i * 20, 4, 0, Math.PI * 2); g.fill();
     }
-    // Звезда
+
     g.fillStyle = 'rgb(255,225,100)';
     g.beginPath();
     const sx = treeX, sy = treeY - 200;
@@ -220,7 +245,6 @@ function drawRoom(g, task, timeNow) {
     }
     g.closePath(); g.fill();
 
-    // Камин
     const fx = 390, fy = 370;
     g.fillStyle = 'rgb(85,60,55)'; g.fillRect(fx - 55, fy - 90, 110, 90);
     g.fillStyle = 'rgb(40,30,30)'; g.fillRect(fx - 35, fy - 55, 70, 55);
@@ -231,7 +255,6 @@ function drawRoom(g, task, timeNow) {
     }
     g.fillStyle = 'rgb(255,230,120)';
     g.beginPath(); g.ellipse(fx, fy - 22, 8, 8, 0, 0, Math.PI * 2); g.fill();
-    // Искры
     for (let i = 0; i < 6; i++) {
         const st = (timeNow * 1.5 + i * 0.4) % 1;
         const spx = fx + Math.sin(i * 2 + timeNow * 4) * 12;
@@ -240,7 +263,6 @@ function drawRoom(g, task, timeNow) {
         g.beginPath(); g.arc(spx, spy, 2, 0, Math.PI * 2); g.fill();
     }
 
-    // Стол
     const tx = 180, ty = 360;
     g.fillStyle = 'rgb(130,85,50)'; g.fillRect(tx, ty, 160, 70);
     g.fillStyle = 'rgb(105,65,40)'; g.fillRect(tx + 10, ty + 70, 10, 40); g.fillRect(tx + 140, ty + 70, 10, 40);
@@ -250,7 +272,6 @@ function drawRoom(g, task, timeNow) {
         g.strokeStyle = 'rgb(170,160,140)'; g.beginPath(); g.moveTo(tx + 27, ty - 16 + i * 11); g.lineTo(tx + 68, ty - 16 + i * 11); g.stroke();
     }
 
-    // Сейф
     const sfx = 620, sfy = 390;
     g.fillStyle = 'rgb(90,95,110)'; g.fillRect(sfx, sfy, 90, 90);
     g.strokeStyle = 'rgb(55,60,75)'; g.lineWidth = 4; g.strokeRect(sfx, sfy, 90, 90);
@@ -259,12 +280,10 @@ function drawRoom(g, task, timeNow) {
     g.strokeStyle = 'rgb(200,200,210)'; g.lineWidth = 4;
     g.beginPath(); g.moveTo(sfx + 70, sfy + 31); g.lineTo(sfx + 70, sfy + 59); g.stroke();
 
-    // Дверь
     g.fillStyle = 'rgb(110,70,40)'; g.fillRect(30, 330, 76, 150);
     g.strokeStyle = 'rgb(80,50,30)'; g.lineWidth = 5; g.strokeRect(30, 330, 76, 150);
     g.fillStyle = 'rgb(230,200,100)'; g.beginPath(); g.arc(92, 405, 5, 0, Math.PI * 2); g.fill();
 
-    // Ковёр
     g.fillStyle = 'rgb(140,50,60)';
     g.beginPath(); g.ellipse(400, 520, 150, 50, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = 'rgb(180,80,90)';
@@ -286,34 +305,25 @@ function makeCharacterCanvas(name, frame = 0) {
     const legShift = (frame % 2 === 0) ? -2 : 2;
     const bob = (frame % 2 === 0) ? 0 : -1;
 
-    // тень
     g.fillStyle = 'rgba(66,87,108,0.3)';
     g.beginPath(); g.ellipse(16, 38, 11, 3, 0, 0, Math.PI * 2); g.fill();
-    // ноги
     g.fillStyle = 'rgb(61,69,91)';
     g.fillRect(10, 27 + bob, 5, 8 + legShift);
     g.fillRect(18, 27 + bob, 5, 8 - legShift);
-    // ботинки
     g.fillStyle = boot;
     g.fillRect(8, 34 + bob + legShift, 8, 5);
     g.fillRect(17, 34 + bob - legShift, 8, 5);
-    // куртка
     g.fillStyle = outline; g.fillRect(7, 17 + bob, 18, 13);
     g.fillStyle = coatDark; g.fillRect(8, 18 + bob, 16, 12);
     g.fillStyle = coat; g.fillRect(9, 18 + bob, 13, 10);
     g.fillStyle = coatLight; g.fillRect(10, 19 + bob, 4, 7);
-    // руки
     g.fillStyle = coatDark; g.fillRect(5, 20 + bob, 4, 9); g.fillRect(23, 20 + bob, 4, 9);
     g.fillStyle = coatLight; g.fillRect(5, 21 + bob, 2, 5); g.fillRect(24, 21 + bob, 2, 5);
-    // шарф
     g.fillStyle = scarf; g.fillRect(10, 16 + bob, 12, 4); g.fillRect(19, 18 + bob, 4, 7);
-    // голова
     g.fillStyle = 'rgb(218,158,139)'; g.fillRect(13, 14 + bob, 7, 5);
     g.fillStyle = skin; g.fillRect(11, 5 + bob, 11, 12);
-    // глаза
     g.fillStyle = outline; g.fillRect(13, 9 + bob, 2, 2); g.fillRect(19, 9 + bob, 2, 2);
     g.fillStyle = 'rgb(255,255,244)'; g.fillRect(13, 9 + bob, 1, 1); g.fillRect(19, 9 + bob, 1, 1);
-    // шапка
     g.fillStyle = outline; g.fillRect(9, 2 + bob, 15, 4);
     g.fillStyle = hat; g.fillRect(10, 1 + bob, 13, 4);
     g.fillStyle = 'rgb(245,244,236)'; g.fillRect(9, 4 + bob, 15, 2);
@@ -349,6 +359,21 @@ let roomJack = { x: ROOM_W / 2 - 35, y: 492 };
 let minigameActive = null;
 let lastTime = performance.now();
 let walkPhase = 0;
+
+function resetWorldSnow() {
+    snowflakes = [];
+    for (let i = 0; i < 120; i++) {
+        snowflakes.push({
+            x: Math.random() * LOGIC_W,
+            y: Math.random() * LOGIC_H,
+            speed: 30 + Math.random() * 50,
+            drift: 10 + Math.random() * 20,
+            size: 1 + Math.floor(Math.random() * 3),
+            phase: Math.random() * Math.PI * 2
+        });
+    }
+}
+
 function initGame() {
     initAudio();
     buildWorld();
@@ -361,10 +386,7 @@ function initGame() {
             h.task.gift = giftPool.length ? giftPool.pop() : null;
         }
     });
-    snowflakes = [];
-    for (let i = 0; i < 120; i++) {
-        snowflakes.push({ x: Math.random() * LOGIC_W, y: Math.random() * LOGIC_H, speed: 30 + Math.random() * 50, drift: 10 + Math.random() * 20, size: 1 + Math.floor(Math.random() * 3), phase: Math.random() * Math.PI * 2 });
-    }
+    resetWorldSnow();
     resizeCanvas();
 }
 
@@ -373,6 +395,20 @@ window.addEventListener('keydown', e => {
     keys[e.key] = true;
     if (e.key === 'Enter') handleEnter();
     if (e.key === 'Escape') handleEscape();
+
+    if (activeHouse && activeHouse.task.stage === 'question') {
+        if (e.key === '1') handleAnswer(0);
+        else if (e.key === '2') handleAnswer(1);
+        else if (e.key === '3') handleAnswer(2);
+    } else if (activeHouse && activeHouse.task.stage === 'safe') {
+        if (/^[0-9]$/.test(e.key) && userInput.length < 4) {
+            userInput += e.key;
+            sounds.click();
+        } else if (e.key === 'Backspace') {
+            userInput = userInput.slice(0, -1);
+            sounds.click();
+        }
+    }
 });
 window.addEventListener('keyup', e => keys[e.key] = false);
 
@@ -384,16 +420,100 @@ function toLogic(clientX, clientY) {
     };
 }
 
+// Координаты цифровой клавиатуры в окне сейфа
+function getSafePadLayout() {
+    const panelW = 700, panelH = 520;
+    const px = (LOGIC_W - panelW) / 2;
+    const py = (LOGIC_H - panelH) / 2;
+    const keysList = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'OK'];
+    const cols = 3, rows = 4;
+    const btnW = 88, btnH = 46, gap = 10;
+    const totalW = cols * btnW + (cols - 1) * gap;
+    const startX = px + (panelW - totalW) / 2;
+    const startY = py + 265;
+    const buttons = [];
+    keysList.forEach((label, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        buttons.push({
+            label,
+            x: startX + col * (btnW + gap),
+            y: startY + row * (btnH + gap),
+            w: btnW,
+            h: btnH
+        });
+    });
+    return buttons;
+}
+
+function submitSafeCode() {
+    if (!activeHouse) return;
+    const task = activeHouse.task;
+    if (userInput === task.code) {
+        task.done = true;
+        task.stage = 'done';
+        sounds.chime();
+        if (task.gift) {
+            safeAnim = { name: task.gift.name, file: task.gift.file, t: 0 };
+        }
+        activeHouse = null;
+        userInput = '';
+        resetWorldSnow();
+    } else {
+        messageText = 'Неверный код, попробуй ещё раз.';
+        messageTimer = 2.2;
+        sounds.click();
+        userInput = '';
+    }
+}
+
+function handleSafeClick(mx, my) {
+    if (!activeHouse || activeHouse.task.stage !== 'safe') return;
+    const buttons = getSafePadLayout();
+    for (const b of buttons) {
+        if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) {
+            sounds.click();
+            if (b.label === 'C') {
+                userInput = '';
+            } else if (b.label === 'OK') {
+                submitSafeCode();
+            } else if (/^[0-9]$/.test(b.label) && userInput.length < 4) {
+                userInput += b.label;
+            }
+            return;
+        }
+    }
+}
+
 canvas.addEventListener('touchstart', e => {
     e.preventDefault();
     for (const touch of e.changedTouches) {
         const { x, y } = toLogic(touch.clientX, touch.clientY);
-        if (minigameActive) { handleMinigameClick(x, y); continue; }
-        if (activeHouse && activeHouse.task.stage === 'question') {
-            handleQuestionClick(x, y);
+
+        if (safeAnim) {
+            if (safeAnim.t >= 0.8) safeAnim = null;
             continue;
         }
-        if (Math.hypot(x - enterBtn.x, y - enterBtn.y) < enterBtn.r) { handleEnter(); continue; }
+        if (finalScreen) {
+            location.reload();
+            continue;
+        }
+        if (minigameActive) {
+            handleMinigameClick(x, y);
+            continue;
+        }
+        if (activeHouse) {
+            if (activeHouse.task.stage === 'question') {
+                handleQuestionClick(x, y);
+            } else if (activeHouse.task.stage === 'safe') {
+                handleSafeClick(x, y);
+            }
+            continue;
+        }
+        if (Math.hypot(x - enterBtn.x, y - enterBtn.y) < enterBtn.r) {
+            handleEnter();
+            continue;
+        }
         if (Math.hypot(x - joystick.baseX, y - joystick.baseY) < joystick.baseR + 30) {
             joystick.active = true;
             joystick.touchId = touch.identifier;
@@ -411,7 +531,10 @@ canvas.addEventListener('touchmove', e => {
             let dy = y - joystick.baseY;
             const dist = Math.hypot(dx, dy);
             const maxDist = joystick.baseR;
-            if (dist > maxDist) { dx = dx / dist * maxDist; dy = dy / dist * maxDist; }
+            if (dist > maxDist) {
+                dx = dx / dist * maxDist;
+                dy = dy / dist * maxDist;
+            }
             joystick.knobX = joystick.baseX + dx;
             joystick.knobY = joystick.baseY + dy;
             joystick.dx = dx / maxDist;
@@ -424,18 +547,47 @@ canvas.addEventListener('touchend', e => {
     e.preventDefault();
     for (const touch of e.changedTouches) {
         if (joystick.active && touch.identifier === joystick.touchId) {
-            joystick.active = false; joystick.touchId = null;
-            joystick.knobX = joystick.baseX; joystick.knobY = joystick.baseY;
-            joystick.dx = 0; joystick.dy = 0;
+            joystick.active = false;
+            joystick.touchId = null;
+            joystick.knobX = joystick.baseX;
+            joystick.knobY = joystick.baseY;
+            joystick.dx = 0;
+            joystick.dy = 0;
         }
     }
 }, { passive: false });
 
+canvas.addEventListener('touchcancel', e => {
+    for (const touch of e.changedTouches) {
+        if (joystick.active && touch.identifier === joystick.touchId) {
+            joystick.active = false;
+            joystick.touchId = null;
+            joystick.knobX = joystick.baseX;
+            joystick.knobY = joystick.baseY;
+            joystick.dx = 0;
+            joystick.dy = 0;
+        }
+    }
+});
+
 canvas.addEventListener('click', e => {
     const { x, y } = toLogic(e.clientX, e.clientY);
-    if (minigameActive) { handleMinigameClick(x, y); }
-    else if (activeHouse && activeHouse.task.stage === 'question') { handleQuestionClick(x, y); }
-    else if (Math.hypot(x - enterBtn.x, y - enterBtn.y) < enterBtn.r) { handleEnter(); }
+    if (safeAnim) {
+        if (safeAnim.t >= 0.8) safeAnim = null;
+        return;
+    }
+    if (finalScreen) {
+        location.reload();
+        return;
+    }
+    if (minigameActive) {
+        handleMinigameClick(x, y);
+    } else if (activeHouse) {
+        if (activeHouse.task.stage === 'question') handleQuestionClick(x, y);
+        else if (activeHouse.task.stage === 'safe') handleSafeClick(x, y);
+    } else if (Math.hypot(x - enterBtn.x, y - enterBtn.y) < enterBtn.r) {
+        handleEnter();
+    }
 });
 
 function handleQuestionClick(mx, my) {
@@ -453,15 +605,17 @@ function handleQuestionClick(mx, my) {
 }
 
 function handleAnswer(index) {
+    if (!activeHouse) return;
     const task = activeHouse.task;
     if (index === task.correct) {
-        messageText = `Верно! Код от сейфа: ${task.code}`;
-        messageTimer = 5;
-        task.stage = 'safe';
         sounds.chime();
         activeHouse = null;
         userInput = '';
+        task.stage = 'safe';
+        messageText = `Верно! Код от сейфа: ${task.code}`;
+        messageTimer = 5;
     } else {
+        sounds.click();
         messageText = 'Неверно, попробуй ещё раз.';
         messageTimer = 2;
     }
@@ -471,9 +625,20 @@ function handleMinigameClick(mx, my) {
     if (minigameActive === 'snow') {
         for (let i = snowflakes.length - 1; i >= 0; i--) {
             const f = snowflakes[i];
-            if (Math.hypot(mx - f.x, my - f.y) < f.size + 10) {
-                snowflakes.splice(i, 1); snowCaught++; sounds.chime();
-                if (snowCaught >= 10) minigameActive = null;
+            if (Math.hypot(mx - f.x, my - f.y) < f.size + 14) {
+                snowflakes.splice(i, 1);
+                snowCaught++;
+                sounds.chime();
+                if (snowCaught >= 10) {
+                    minigameActive = null;
+                    if (currentHouse) {
+                        currentHouse.task.done = true;
+                        currentHouse.task.stage = 'done';
+                        messageText = 'Снежинки пойманы! Домик пройден!';
+                        messageTimer = 3;
+                    }
+                    resetWorldSnow();
+                }
                 break;
             }
         }
@@ -485,75 +650,131 @@ function handleMinigameClick(mx, my) {
         const gy = Math.floor((my - startY) / cell);
         if (gx >= 0 && gx < 4 && gy >= 0 && gy < 4) {
             const idx = gy * 4 + gx;
-            if (puzzleSelected === null) puzzleSelected = idx;
-            else {
+            if (puzzleSelected === null) {
+                puzzleSelected = idx;
+                sounds.click();
+            } else if (puzzleSelected === idx) {
+                puzzleSelected = null;
+                sounds.click();
+            } else {
                 [puzzleTiles[puzzleSelected], puzzleTiles[idx]] = [puzzleTiles[idx], puzzleTiles[puzzleSelected]];
-                puzzleSelected = null; puzzleMoves++; sounds.click();
-                if (puzzleTiles.every((v, i) => v === i)) minigameActive = null;
+                puzzleSelected = null;
+                puzzleMoves++;
+                sounds.click();
+                if (puzzleTiles.every((v, i) => v === i)) {
+                    sounds.chime();
+                    minigameActive = null;
+                    if (currentHouse) {
+                        currentHouse.task.done = true;
+                        currentHouse.task.stage = 'done';
+                        messageText = 'Пазл собран! Домик пройден!';
+                        messageTimer = 3;
+                    }
+                    resetWorldSnow();
+                }
             }
         }
     }
 }
 
 function handleEscape() {
-    if (activeHouse) { activeHouse = null; userInput = ''; }
-    else if (safeAnim) safeAnim = null;
-    else if (minigameActive) minigameActive = null;
+    if (safeAnim) {
+        safeAnim = null;
+    } else if (activeHouse) {
+        activeHouse = null;
+        userInput = '';
+    } else if (minigameActive) {
+        minigameActive = null;
+        puzzleSelected = null;
+        resetWorldSnow();
+    }
 }
 
 function handleEnter() {
-    if (safeAnim) { safeAnim = null; return; }
+    if (safeAnim) {
+        if (safeAnim.t >= 0.6) safeAnim = null;
+        return;
+    }
+    if (finalScreen) {
+        location.reload();
+        return;
+    }
     if (minigameActive) return;
+
+    if (activeHouse && activeHouse.task.stage === 'safe') {
+        submitSafeCode();
+        return;
+    }
+
     if (scene === 'world') {
-        if (finalScreen) { location.reload(); return; }
         let nearest = null, nearestDist = 9999;
         for (const h of houses) {
             if (h.task.done) continue;
             const d = Math.hypot(sofaPos.x - h.x, sofaPos.y - h.y);
-            if (d < 120 && d < nearestDist) { nearest = h; nearestDist = d; }
+            if (d < 120 && d < nearestDist) {
+                nearest = h;
+                nearestDist = d;
+            }
         }
         if (nearest) {
-            currentHouse = nearest; scene = 'house';
-            fadeAlpha = 255; fadeTarget = 0;
+            currentHouse = nearest;
+            scene = 'house';
+            fadeAlpha = 255;
+            fadeTarget = 0;
             roomSofa = { x: ROOM_W / 2, y: 480 };
             roomJack = { x: ROOM_W / 2 - 35, y: 492 };
         }
     } else if (scene === 'house') {
         const task = currentHouse.task;
-        if (activeHouse) {
-            if (task.stage === 'question') {
-                // обрабатывается кликом
-            } else if (task.stage === 'safe') {
-                if (userInput === task.code) {
-                    task.done = true; task.stage = 'done'; sounds.chime();
-                    if (task.gift) safeAnim = { name: task.gift.name, file: task.gift.file, t: 0 };
-                    activeHouse = null; userInput = '';
-                } else { messageText = 'Неверный код, попробуй ещё раз.'; messageTimer = 2; userInput = ''; }
-            }
-            return;
-        }
         const dxTable = Math.hypot(roomSofa.x - 260, roomSofa.y - 430);
         const dxSafe = Math.hypot(roomSofa.x - 665, roomSofa.y - 440);
         const dxDoor = Math.hypot(roomSofa.x - 68, roomSofa.y - 420);
-        if (dxTable < 80) {
-            if (task.stage === 'question') { activeHouse = currentHouse; userInput = ''; }
-            else if (task.stage === 'minigame_snow') { minigameActive = 'snow'; snowCaught = 0; snowflakes = []; snowSpawn = 0; }
-            else if (task.stage === 'minigame_puzzle') {
+
+        if (dxTable < 85) {
+            if (task.stage === 'question') {
+                activeHouse = currentHouse;
+                userInput = '';
+            } else if (task.stage === 'minigame_snow') {
+                minigameActive = 'snow';
+                snowCaught = 0;
+                snowflakes = [];
+                snowSpawn = 0;
+            } else if (task.stage === 'minigame_puzzle') {
                 minigameActive = 'puzzle';
                 puzzleTiles = Array.from({ length: 16 }, (_, i) => i);
                 for (let i = puzzleTiles.length - 1; i > 0; i--) {
                     const j = Math.floor(Math.random() * (i + 1));
                     [puzzleTiles[i], puzzleTiles[j]] = [puzzleTiles[j], puzzleTiles[i]];
                 }
-                puzzleSelected = null; puzzleMoves = 0;
-            } else { messageText = 'Ты уже ответила на вопрос. Иди к сейфу!'; messageTimer = 2; }
-        } else if (dxSafe < 80) {
-            if (task.stage === 'safe') { activeHouse = currentHouse; userInput = ''; }
-            else if (task.stage === 'question') { messageText = 'Сначала ответь на вопрос у стола!'; messageTimer = 2; }
-            else if (task.stage === 'minigame_snow' || task.stage === 'minigame_puzzle') { messageText = 'Сначала пройди мини-игру у стола!'; messageTimer = 2; }
-            else { messageText = 'Сейф уже открыт, подарок получен!'; messageTimer = 2; }
-        } else if (dxDoor < 80) {
-            scene = 'world'; currentHouse = null; fadeAlpha = 255; fadeTarget = 0;
+                puzzleSelected = null;
+                puzzleMoves = 0;
+            } else if (task.stage === 'safe') {
+                messageText = 'Сначала открой сейф и забери подарок!';
+                messageTimer = 2.2;
+            } else {
+                messageText = 'Ты уже прошла этот домик!';
+                messageTimer = 2;
+            }
+        } else if (dxSafe < 85) {
+            if (task.stage === 'safe') {
+                activeHouse = currentHouse;
+                userInput = '';
+            } else if (task.stage === 'question') {
+                messageText = 'Сначала ответь на вопрос у стола!';
+                messageTimer = 2;
+            } else if (task.stage === 'minigame_snow' || task.stage === 'minigame_puzzle') {
+                messageText = 'Сначала пройди мини-игру у стола!';
+                messageTimer = 2;
+            } else {
+                messageText = 'Сейф уже открыт, подарок получен!';
+                messageTimer = 2;
+            }
+        } else if (dxDoor < 85) {
+            scene = 'world';
+            currentHouse = null;
+            fadeAlpha = 255;
+            fadeTarget = 0;
+            resetWorldSnow();
         }
     }
 }
@@ -575,7 +796,8 @@ function update(dt) {
             if (keys['ArrowDown'] || keys['s'] || keys['S']) dy += 1;
             if (keys['ArrowUp'] || keys['w'] || keys['W']) dy -= 1;
             if (dx || dy) {
-                const len = Math.hypot(dx, dy); dx /= len; dy /= len;
+                const len = Math.hypot(dx, dy);
+                dx /= len; dy /= len;
                 facing = { x: dx, y: dy };
                 sofaPos.x = Math.max(20, Math.min(WORLD_W - 20, sofaPos.x + dx * 190 * dt));
                 sofaPos.y = Math.max(25, Math.min(WORLD_H - 25, sofaPos.y + dy * 190 * dt));
@@ -591,7 +813,8 @@ function update(dt) {
             if (keys['ArrowDown'] || keys['s'] || keys['S']) dy += 1;
             if (keys['ArrowUp'] || keys['w'] || keys['W']) dy -= 1;
             if (dx || dy) {
-                const len = Math.hypot(dx, dy); dx /= len; dy /= len;
+                const len = Math.hypot(dx, dy);
+                dx /= len; dy /= len;
                 facing = { x: dx, y: dy };
                 roomSofa.x = Math.max(110, Math.min(ROOM_W - 30, roomSofa.x + dx * 180 * dt));
                 roomSofa.y = Math.max(400, Math.min(ROOM_H - 30, roomSofa.y + dy * 180 * dt));
@@ -603,31 +826,61 @@ function update(dt) {
         }
     }
 
-    for (const f of snowflakes) {
-        f.y += f.speed * dt;
-        f.x += Math.sin(performance.now() / 1000 * 2 + f.phase) * f.drift * dt;
-        if (f.y > LOGIC_H + 10) { f.y = -10; f.x = Math.random() * LOGIC_W; }
-        f.x = ((f.x % LOGIC_W) + LOGIC_W) % LOGIC_W;
-    }
-
     if (minigameActive === 'snow') {
+        for (const f of snowflakes) {
+            f.y += f.speed * dt;
+            f.x += Math.sin(performance.now() / 1000 * 2 + f.phase) * f.drift * dt;
+            if (f.y > LOGIC_H + 20) {
+                f.y = -20;
+                f.x = 50 + Math.random() * (LOGIC_W - 100);
+            }
+        }
         snowSpawn -= dt;
         if (snowSpawn <= 0 && snowflakes.length < 15) {
-            snowSpawn = 0.3 + Math.random() * 0.5;
-            snowflakes.push({ x: 50 + Math.random() * (LOGIC_W - 100), y: -20, speed: 40 + Math.random() * 40, drift: 20 + Math.random() * 30, size: 8 + Math.floor(Math.random() * 8), phase: Math.random() * Math.PI * 2 });
+            snowSpawn = 0.28 + Math.random() * 0.4;
+            snowflakes.push({
+                x: 50 + Math.random() * (LOGIC_W - 100),
+                y: -20,
+                speed: 50 + Math.random() * 50,
+                drift: 25 + Math.random() * 35,
+                size: 9 + Math.floor(Math.random() * 8),
+                phase: Math.random() * Math.PI * 2
+            });
+        }
+    } else {
+        for (const f of snowflakes) {
+            f.y += f.speed * dt;
+            f.x += Math.sin(performance.now() / 1000 * 2 + f.phase) * f.drift * dt;
+            if (f.y > LOGIC_H + 10) {
+                f.y = -10;
+                f.x = Math.random() * LOGIC_W;
+            }
+            f.x = ((f.x % LOGIC_W) + LOGIC_W) % LOGIC_W;
         }
     }
 
     const doneCount = houses.filter(h => h.task.done).length;
-    if (doneCount === houses.length && !activeHouse && !safeAnim && !minigameActive && !finalScreen) {
-        finalScreen = true; sounds.fanfare();
+    if (doneCount === houses.length && !activeHouse && !safeAnim && !minigameActive && !finalScreen && fadeAlpha < 20) {
+        finalScreen = true;
+        sounds.fanfare();
         for (let i = 0; i < 50; i++) {
-            fireworks.push({ x: LOGIC_W * 0.2 + Math.random() * LOGIC_W * 0.6, y: 100 + Math.random() * 300, vx: -50 + Math.random() * 100, vy: -100 + Math.random() * 80, color: ['#ff6464', '#64ff64', '#6464ff', '#ffff64', '#ff64ff'][Math.floor(Math.random() * 5)], life: 0.5 + Math.random() });
+            fireworks.push({
+                x: LOGIC_W * 0.2 + Math.random() * LOGIC_W * 0.6,
+                y: 100 + Math.random() * 300,
+                vx: -50 + Math.random() * 100,
+                vy: -100 + Math.random() * 80,
+                color: ['#ff6464', '#64ff64', '#6464ff', '#ffff64', '#ff64ff'][Math.floor(Math.random() * 5)],
+                life: 0.5 + Math.random()
+            });
         }
     }
 
     for (let i = fireworks.length - 1; i >= 0; i--) {
-        const fw = fireworks[i]; fw.x += fw.vx * dt; fw.y += fw.vy * dt; fw.vy += 200 * dt; fw.life -= dt;
+        const fw = fireworks[i];
+        fw.x += fw.vx * dt;
+        fw.y += fw.vy * dt;
+        fw.vy += 200 * dt;
+        fw.life -= dt;
         if (fw.life <= 0) fireworks.splice(i, 1);
     }
 }
@@ -641,23 +894,42 @@ function draw() {
     if (scene === 'world') {
         const camX = Math.max(0, Math.min(WORLD_W - LOGIC_W, sofaPos.x - LOGIC_W / 2));
         const camY = Math.max(0, Math.min(WORLD_H - LOGIC_H, sofaPos.y - LOGIC_H / 2));
-        camera.x += (camX - camera.x) * 0.1; camera.y += (camY - camera.y) * 0.1;
+        camera.x += (camX - camera.x) * 0.1;
+        camera.y += (camY - camera.y) * 0.1;
         ctx.drawImage(groundCanvas, camera.x, camera.y, LOGIC_W, LOGIC_H, 0, 0, LOGIC_W, LOGIC_H);
         for (const h of houses) {
             const sx = h.x - camera.x, sy = h.y - camera.y;
-            if (sx > -120 && sx < LOGIC_W + 120 && sy > -120 && sy < LOGIC_H + 120) ctx.drawImage(h.sprite, sx - h.sprite.width / 2, sy - h.sprite.height);
+            if (sx > -120 && sx < LOGIC_W + 120 && sy > -120 && sy < LOGIC_H + 120) {
+                ctx.drawImage(h.sprite, sx - h.sprite.width / 2, sy - h.sprite.height);
+                if (!h.task.done) {
+                    ctx.fillStyle = 'rgba(255,220,126,0.9)';
+                    ctx.beginPath();
+                    ctx.arc(sx, sy - 108, 6, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
         }
         for (const obj of objects) {
             const sx = obj.x - camera.x, sy = obj.y - camera.y;
-            if (sx > -90 && sx < LOGIC_W + 90 && sy > -100 && sy < LOGIC_H + 100) ctx.drawImage(obj.sprite, sx - obj.sprite.width / 2, sy - obj.sprite.height);
+            if (sx > -90 && sx < LOGIC_W + 90 && sy > -100 && sy < LOGIC_H + 100) {
+                ctx.drawImage(obj.sprite, sx - obj.sprite.width / 2, sy - obj.sprite.height);
+            }
         }
         const frame = Math.floor(walkPhase) % 2;
         ctx.drawImage(jackSprites[frame], jackPos.x - camera.x - 16, jackPos.y - camera.y - 36);
         ctx.drawImage(sofaSprites[frame], sofaPos.x - camera.x - 16, sofaPos.y - camera.y - 36);
-        for (const f of snowflakes) { ctx.fillStyle = '#f7fbff'; ctx.beginPath(); ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2); ctx.fill(); }
+        for (const f of snowflakes) {
+            ctx.fillStyle = '#f7fbff';
+            ctx.beginPath();
+            ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2);
+            ctx.fill();
+        }
         const doneCount = houses.filter(h => h.task.done).length;
-        ctx.fillStyle = 'rgba(35,49,77,0.9)'; ctx.fillRect(14, 14, 282, 50);
-        ctx.fillStyle = SNOW; ctx.font = 'bold 18px Courier New'; ctx.fillText(`Домики: ${doneCount} / ${houses.length}`, 29, 45);
+        ctx.fillStyle = 'rgba(35,49,77,0.9)';
+        ctx.fillRect(14, 14, 282, 50);
+        ctx.fillStyle = SNOW;
+        ctx.font = 'bold 18px Courier New';
+        ctx.fillText(`Домики: ${doneCount} / ${houses.length}`, 29, 45);
     } else {
         const roomScale = Math.min(LOGIC_W / ROOM_W, LOGIC_H / ROOM_H);
         const offX = (LOGIC_W - ROOM_W * roomScale) / 2;
@@ -674,96 +946,227 @@ function draw() {
 
     if (activeHouse) {
         const task = activeHouse.task;
-        ctx.fillStyle = 'rgba(18,28,51,0.72)'; ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
+        ctx.fillStyle = 'rgba(18,28,51,0.72)';
+        ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
         const panelW = 700, panelH = 520;
         const px = (LOGIC_W - panelW) / 2;
         const py = (LOGIC_H - panelH) / 2;
-        ctx.fillStyle = '#f6f9fd'; ctx.fillRect(px, py, panelW, panelH);
-        ctx.fillStyle = INK; ctx.font = 'bold 36px Courier New'; ctx.fillText(task.title, px + 50, py + 45);
+        ctx.fillStyle = '#f6f9fd';
+        ctx.fillRect(px, py, panelW, panelH);
+        ctx.fillStyle = INK;
+        ctx.font = 'bold 36px Courier New';
+        ctx.fillText(task.title, px + 50, py + 55);
+
         if (task.stage === 'question') {
-            ctx.font = 'bold 24px Courier New'; ctx.fillText(task.question, px + 50, py + 110);
+            ctx.font = 'bold 24px Courier New';
+            ctx.fillText(task.question, px + 50, py + 115);
             task.options.forEach((opt, i) => {
                 const y = py + 170 + i * 70;
-                ctx.fillStyle = '#e1edf6'; ctx.fillRect(px + 100, y, 500, 54);
-                ctx.fillStyle = INK; ctx.font = 'bold 22px Courier New'; ctx.fillText(`${i + 1}. ${opt}`, px + 130, y + 34);
+                ctx.fillStyle = '#e1edf6';
+                ctx.fillRect(px + 100, y, 500, 54);
+                ctx.fillStyle = INK;
+                ctx.font = 'bold 22px Courier New';
+                ctx.fillText(`${i + 1}. ${opt}`, px + 130, y + 34);
             });
-            ctx.fillStyle = PURPLE; ctx.font = '16px Courier New';
-            ctx.fillText('Нажми 1, 2, 3 или кликни по варианту', px + 100, py + panelH - 40);
+            ctx.fillStyle = PURPLE;
+            ctx.font = '16px Courier New';
+            ctx.fillText('Нажми на вариант ответа или клавишу 1, 2, 3', px + 100, py + panelH - 35);
         } else if (task.stage === 'safe') {
-            ctx.font = 'bold 22px Courier New'; ctx.fillText('Введи 4-значный код от сейфа:', px + 50, py + 125);
-            ctx.fillStyle = '#e1edf6'; ctx.fillRect(px + 200, py + 170, 300, 60);
-            ctx.fillStyle = INK; ctx.font = 'bold 36px Courier New'; ctx.fillText(userInput || '_ _ _ _', px + 270, py + 210);
+            ctx.font = 'bold 22px Courier New';
+            ctx.fillText('Введи 4-значный код от сейфа:', px + 50, py + 125);
+            ctx.fillStyle = '#e1edf6';
+            ctx.fillRect(px + 200, py + 155, 300, 64);
+            ctx.fillStyle = INK;
+            ctx.font = 'bold 36px Courier New';
+            ctx.textAlign = 'center';
+            ctx.fillText(userInput ? userInput.padEnd(4, '_') : '_ _ _ _', px + 350, py + 198);
+            ctx.textAlign = 'left';
+
+            const buttons = getSafePadLayout();
+            buttons.forEach(b => {
+                ctx.fillStyle = b.label === 'OK' ? '#c9e7cf' : (b.label === 'C' ? '#f3d1d1' : '#e1edf6');
+                ctx.fillRect(b.x, b.y, b.w, b.h);
+                ctx.strokeStyle = '#b9cde0';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(b.x, b.y, b.w, b.h);
+                ctx.fillStyle = INK;
+                ctx.font = 'bold 22px Courier New';
+                ctx.textAlign = 'center';
+                ctx.fillText(b.label, b.x + b.w / 2, b.y + 30);
+                ctx.textAlign = 'left';
+            });
         }
     }
 
     if (minigameActive === 'snow') {
-        ctx.fillStyle = '#141e3c'; ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
-        for (const f of snowflakes) { ctx.fillStyle = '#f7fbff'; ctx.beginPath(); ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2); ctx.fill(); }
-        ctx.fillStyle = SNOW; ctx.font = 'bold 36px Courier New'; ctx.fillText('Поймай снежинки!', LOGIC_W / 2 - 160, 50);
-        ctx.fillStyle = GOLD; ctx.font = 'bold 24px Courier New'; ctx.fillText(`Поймано: ${snowCaught} / 10`, LOGIC_W / 2 - 80, 100);
+        ctx.fillStyle = '#141e3c';
+        ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
+        for (const f of snowflakes) {
+            ctx.fillStyle = '#f7fbff';
+            ctx.beginPath();
+            ctx.arc(f.x, f.y, f.size, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.fillStyle = SNOW;
+        ctx.font = 'bold 36px Courier New';
+        ctx.textAlign = 'center';
+        ctx.fillText('Поймай снежинки!', LOGIC_W / 2, 55);
+        ctx.fillStyle = GOLD;
+        ctx.font = 'bold 24px Courier New';
+        ctx.fillText(`Поймано: ${snowCaught} / 10`, LOGIC_W / 2, 100);
+        ctx.textAlign = 'left';
     }
 
     if (minigameActive === 'puzzle') {
-        ctx.fillStyle = '#141e3c'; ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
-        const cell = 90; const startX = (LOGIC_W - 4 * cell) / 2; const startY = (LOGIC_H - 4 * cell) / 2 - 20;
+        ctx.fillStyle = '#141e3c';
+        ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
+        const cell = 90;
+        const startX = (LOGIC_W - 4 * cell) / 2;
+        const startY = (LOGIC_H - 4 * cell) / 2 - 20;
         puzzleTiles.forEach((val, i) => {
             const gx = i % 4, gy = Math.floor(i / 4);
             const x = startX + gx * cell, y = startY + gy * cell;
-            ctx.fillStyle = (i === puzzleSelected) ? '#ffdc64' : '#6496c8';
+            const isCorrect = val === i;
+            ctx.fillStyle = (i === puzzleSelected) ? '#ffdc64' : (isCorrect ? '#7bc48f' : '#6496c8');
             ctx.fillRect(x + 2, y + 2, cell - 4, cell - 4);
-            ctx.fillStyle = INK; ctx.font = 'bold 36px Courier New'; ctx.fillText(String(val + 1), x + cell / 2 - 10, y + cell / 2 + 10);
+            ctx.fillStyle = INK;
+            ctx.font = 'bold 36px Courier New';
+            ctx.textAlign = 'center';
+            ctx.fillText(String(val + 1), x + cell / 2, y + cell / 2 + 12);
+            ctx.textAlign = 'left';
         });
-        ctx.fillStyle = SNOW; ctx.font = 'bold 36px Courier New'; ctx.fillText('Собери пазл!', LOGIC_W / 2 - 110, 50);
-        ctx.fillStyle = GOLD; ctx.font = 'bold 24px Courier New'; ctx.fillText(`Ходов: ${puzzleMoves}`, LOGIC_W / 2 - 60, 100);
+        ctx.fillStyle = SNOW;
+        ctx.font = 'bold 36px Courier New';
+        ctx.textAlign = 'center';
+        ctx.fillText('Собери пазл!', LOGIC_W / 2, 50);
+        ctx.fillStyle = GOLD;
+        ctx.font = 'bold 24px Courier New';
+        ctx.fillText(`Ходов: ${puzzleMoves}`, LOGIC_W / 2, 95);
+        ctx.textAlign = 'left';
     }
 
     if (safeAnim) {
-        ctx.fillStyle = 'rgba(12,18,36,0.86)'; ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
-        ctx.fillStyle = '#f8fafd'; ctx.fillRect(140, 80, 680, 480);
+        ctx.fillStyle = 'rgba(12,18,36,0.86)';
+        ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
+        ctx.fillStyle = '#f8fafd';
+        ctx.fillRect(140, 80, 680, 480);
         if (safeAnim.t < 0.8) {
-            ctx.fillStyle = '#5a5f6e'; ctx.fillRect(LOGIC_W / 2 - 90, 190, 180, 180);
-            ctx.fillStyle = INK; ctx.font = 'bold 24px Courier New'; ctx.fillText('Сейф открывается...', LOGIC_W / 2 - 130, 440);
+            ctx.fillStyle = '#5a5f6e';
+            ctx.fillRect(LOGIC_W / 2 - 90, 190, 180, 180);
+            ctx.fillStyle = INK;
+            ctx.font = 'bold 24px Courier New';
+            ctx.textAlign = 'center';
+            ctx.fillText('Сейф открывается...', LOGIC_W / 2, 440);
+            ctx.textAlign = 'left';
         } else {
-            ctx.fillStyle = '#3c8c50'; ctx.font = 'bold 36px Courier New'; ctx.fillText('Подарок получен!', LOGIC_W / 2 - 150, 130);
-            ctx.fillStyle = 'rgb(231,119,159)';
-            ctx.beginPath(); ctx.arc(LOGIC_W / 2 - 20, 280, 25, 0, Math.PI * 2); ctx.arc(LOGIC_W / 2 + 20, 280, 25, 0, Math.PI * 2); ctx.fill();
-            ctx.beginPath(); ctx.moveTo(LOGIC_W / 2 - 45, 290); ctx.lineTo(LOGIC_W / 2, 350); ctx.lineTo(LOGIC_W / 2 + 45, 290); ctx.closePath(); ctx.fill();
-            ctx.fillStyle = INK; ctx.font = 'bold 24px Courier New'; ctx.fillText(safeAnim.name, LOGIC_W / 2 - 120, 460);
-            ctx.fillStyle = PURPLE; ctx.font = '16px Courier New'; ctx.fillText('Нажми Enter, чтобы продолжить', LOGIC_W / 2 - 140, 520);
+            ctx.fillStyle = '#3c8c50';
+            ctx.font = 'bold 36px Courier New';
+            ctx.textAlign = 'center';
+            ctx.fillText('Подарок получен!', LOGIC_W / 2, 130);
+
+            const img = giftImages[safeAnim.file];
+            if (img && img.complete && img.naturalWidth > 0) {
+                const maxW = 320, maxH = 230;
+                const ratio = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
+                const dw = img.naturalWidth * ratio;
+                const dh = img.naturalHeight * ratio;
+                ctx.drawImage(img, LOGIC_W / 2 - dw / 2, 175 + (maxH - dh) / 2, dw, dh);
+            } else {
+                ctx.fillStyle = 'rgb(231,119,159)';
+                ctx.beginPath();
+                ctx.arc(LOGIC_W / 2 - 20, 280, 25, 0, Math.PI * 2);
+                ctx.arc(LOGIC_W / 2 + 20, 280, 25, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.moveTo(LOGIC_W / 2 - 45, 290);
+                ctx.lineTo(LOGIC_W / 2, 350);
+                ctx.lineTo(LOGIC_W / 2 + 45, 290);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            ctx.fillStyle = INK;
+            ctx.font = 'bold 24px Courier New';
+            ctx.fillText(safeAnim.name, LOGIC_W / 2, 450);
+            ctx.fillStyle = PURPLE;
+            ctx.font = '16px Courier New';
+            ctx.fillText('Нажми на экран или Enter, чтобы продолжить', LOGIC_W / 2, 515);
+            ctx.textAlign = 'left';
         }
     }
 
     if (messageText && messageTimer > 0) {
-        ctx.fillStyle = 'rgba(35,49,77,0.9)'; ctx.fillRect(LOGIC_W / 2 - 250, LOGIC_H - 100, 500, 40);
-        ctx.fillStyle = SNOW; ctx.font = 'bold 20px Courier New'; ctx.fillText(messageText, LOGIC_W / 2 - 220, LOGIC_H - 70);
+        ctx.fillStyle = 'rgba(35,49,77,0.92)';
+        ctx.fillRect(LOGIC_W / 2 - 290, LOGIC_H - 96, 580, 44);
+        ctx.fillStyle = SNOW;
+        ctx.font = 'bold 20px Courier New';
+        ctx.textAlign = 'center';
+        ctx.fillText(messageText, LOGIC_W / 2, LOGIC_H - 67);
+        ctx.textAlign = 'left';
     }
 
     if (finalScreen) {
-        ctx.fillStyle = 'rgba(19,28,51,0.88)'; ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
-        ctx.fillStyle = '#f8fafd'; ctx.fillRect(100, 125, 760, 390);
-        ctx.fillStyle = '#4d5b8f'; ctx.font = 'bold 36px Courier New'; ctx.fillText('С Новым годом!', LOGIC_W / 2 - 150, 195);
-        ctx.fillStyle = INK; ctx.font = 'bold 22px Courier New';
+        ctx.fillStyle = 'rgba(19,28,51,0.88)';
+        ctx.fillRect(0, 0, LOGIC_W, LOGIC_H);
+        ctx.fillStyle = '#f8fafd';
+        ctx.fillRect(100, 125, 760, 390);
+        ctx.fillStyle = '#4d5b8f';
+        ctx.font = 'bold 36px Courier New';
+        ctx.textAlign = 'center';
+        ctx.fillText('С Новым годом!', LOGIC_W / 2, 195);
+        ctx.fillStyle = INK;
+        ctx.font = 'bold 22px Courier New';
         const msg = 'Софа, с Новым Годом! Ты — моё самое большое счастье. Ты собрала все подарки: стилус, чехол и клавиатура для твоего нового iPad. Я люблю тебя. — Ваня';
-        const words = msg.split(' '); let line = ''; let y = 260;
+        const words = msg.split(' ');
+        let line = '';
+        let y = 260;
         for (const w of words) {
             const test = line + w + ' ';
-            if (ctx.measureText(test).width > 590) { ctx.fillText(line, 185, y); line = w + ' '; y += 30; }
-            else line = test;
+            if (ctx.measureText(test).width > 620) {
+                ctx.fillText(line, LOGIC_W / 2, y);
+                line = w + ' ';
+                y += 30;
+            } else {
+                line = test;
+            }
         }
-        ctx.fillText(line, 185, y);
-        ctx.fillStyle = PURPLE; ctx.font = '16px Courier New'; ctx.fillText('Нажми Enter, чтобы закончить', LOGIC_W / 2 - 140, 455);
-        for (const fw of fireworks) { ctx.fillStyle = fw.color; ctx.beginPath(); ctx.arc(fw.x, fw.y, 3, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillText(line, LOGIC_W / 2, y);
+        ctx.fillStyle = PURPLE;
+        ctx.font = '16px Courier New';
+        ctx.fillText('Нажми на экран или Enter, чтобы закончить', LOGIC_W / 2, 455);
+        for (const fw of fireworks) {
+            ctx.fillStyle = fw.color;
+            ctx.beginPath();
+            ctx.arc(fw.x, fw.y, 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.textAlign = 'left';
     }
 
-    if (scene === 'world' || scene === 'house') {
+    const showHud = (scene === 'world' || scene === 'house') &&
+        !activeHouse && !minigameActive && !safeAnim && !finalScreen;
+
+    if (showHud) {
         ctx.fillStyle = 'rgba(255,255,255,0.15)';
-        ctx.beginPath(); ctx.arc(joystick.baseX, joystick.baseY, joystick.baseR, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(joystick.baseX, joystick.baseY, joystick.baseR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
         ctx.fillStyle = joystick.active ? 'rgba(255,220,126,0.7)' : 'rgba(255,255,255,0.4)';
-        ctx.beginPath(); ctx.arc(joystick.knobX, joystick.knobY, joystick.knobR, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath();
+        ctx.arc(joystick.knobX, joystick.knobY, joystick.knobR, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = 'rgba(255,220,126,0.5)';
-        ctx.beginPath(); ctx.arc(enterBtn.x, enterBtn.y, enterBtn.r, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#fff'; ctx.font = 'bold 18px Courier New'; ctx.fillText('Enter', enterBtn.x - 28, enterBtn.y + 6);
+        ctx.beginPath();
+        ctx.arc(enterBtn.x, enterBtn.y, enterBtn.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 18px Courier New';
+        ctx.textAlign = 'center';
+        ctx.fillText('Enter', enterBtn.x, enterBtn.y + 6);
+        ctx.textAlign = 'left';
     }
 
     if (fadeAlpha > 0) {
