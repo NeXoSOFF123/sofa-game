@@ -74,19 +74,26 @@ function initAudio() {
 
 function startMusic() {
     initAudio();
-    if (bgMusic && bgMusic.paused) {
-        bgMusic.volume = 0.5;
-        bgMusic.play().catch(() => {});
+    if (!bgMusic) return;
+    bgMusic.muted = false;
+    bgMusic.volume = 0.8;
+    if (bgMusic.paused) {
+        const p = bgMusic.play();
+        if (p && typeof p.catch === 'function') {
+            p.catch(() => {});
+        }
     }
 }
 
 function unlockMedia() {
     startMusic();
 }
-window.addEventListener('pointerdown', unlockMedia, { once: true, passive: true });
-window.addEventListener('touchstart', unlockMedia, { once: true, passive: true });
-window.addEventListener('click', unlockMedia, { once: true, passive: true });
-window.addEventListener('keydown', unlockMedia, { once: true, passive: true });
+
+window.addEventListener('pointerdown', unlockMedia, { passive: true });
+window.addEventListener('touchstart', unlockMedia, { passive: true });
+window.addEventListener('touchend', unlockMedia, { passive: true });
+window.addEventListener('click', unlockMedia, { passive: true });
+window.addEventListener('keydown', unlockMedia, { passive: true });
 
 function playTone(freqs, duration = 0.3, volume = 0.16) {
     if (!audioCtx) initAudio();
@@ -376,6 +383,11 @@ function resetWorldSnow() {
 
 function initGame() {
     initAudio();
+    if (bgMusic) {
+        bgMusic.src = encodeURI('ikson-merry.mp3');
+        bgMusic.volume = 0.8;
+        bgMusic.load();
+    }
     buildWorld();
     sofaPos.y = roadY(150);
     jackPos.y = sofaPos.y + 12;
@@ -420,13 +432,12 @@ function toLogic(clientX, clientY) {
     };
 }
 
-// Координаты цифровой клавиатуры в окне сейфа
 function getSafePadLayout() {
     const panelW = 700, panelH = 520;
     const px = (LOGIC_W - panelW) / 2;
     const py = (LOGIC_H - panelH) / 2;
     const keysList = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'OK'];
-    const cols = 3, rows = 4;
+    const cols = 3;
     const btnW = 88, btnH = 46, gap = 10;
     const totalW = cols * btnW + (cols - 1) * gap;
     const startX = px + (panelW - totalW) / 2;
@@ -487,6 +498,7 @@ function handleSafeClick(mx, my) {
 
 canvas.addEventListener('touchstart', e => {
     e.preventDefault();
+    startMusic();
     for (const touch of e.changedTouches) {
         const { x, y } = toLogic(touch.clientX, touch.clientY);
 
@@ -517,7 +529,8 @@ canvas.addEventListener('touchstart', e => {
         if (Math.hypot(x - joystick.baseX, y - joystick.baseY) < joystick.baseR + 30) {
             joystick.active = true;
             joystick.touchId = touch.identifier;
-            joystick.knobX = x; joystick.knobY = y;
+            joystick.knobX = x;
+            joystick.knobY = y;
         }
     }
 }, { passive: false });
@@ -545,6 +558,7 @@ canvas.addEventListener('touchmove', e => {
 
 canvas.addEventListener('touchend', e => {
     e.preventDefault();
+    startMusic();
     for (const touch of e.changedTouches) {
         if (joystick.active && touch.identifier === joystick.touchId) {
             joystick.active = false;
@@ -571,6 +585,7 @@ canvas.addEventListener('touchcancel', e => {
 });
 
 canvas.addEventListener('click', e => {
+    startMusic();
     const { x, y } = toLogic(e.clientX, e.clientY);
     if (safeAnim) {
         if (safeAnim.t >= 0.8) safeAnim = null;
@@ -691,6 +706,7 @@ function handleEscape() {
 }
 
 function handleEnter() {
+    startMusic();
     if (safeAnim) {
         if (safeAnim.t >= 0.6) safeAnim = null;
         return;
@@ -886,10 +902,17 @@ function update(dt) {
 }
 
 function draw() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#0a0014';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
     ctx.save();
     ctx.translate(offsetX, offsetY);
     ctx.scale(scaleX, scaleY);
-    ctx.clearRect(0, 0, LOGIC_W, LOGIC_H);
+    ctx.beginPath();
+    ctx.rect(0, 0, LOGIC_W, LOGIC_H);
+    ctx.clip();
 
     if (scene === 'world') {
         const camX = Math.max(0, Math.min(WORLD_W - LOGIC_W, sofaPos.x - LOGIC_W / 2));
@@ -897,9 +920,10 @@ function draw() {
         camera.x += (camX - camera.x) * 0.1;
         camera.y += (camY - camera.y) * 0.1;
         ctx.drawImage(groundCanvas, camera.x, camera.y, LOGIC_W, LOGIC_H, 0, 0, LOGIC_W, LOGIC_H);
+
         for (const h of houses) {
             const sx = h.x - camera.x, sy = h.y - camera.y;
-            if (sx > -120 && sx < LOGIC_W + 120 && sy > -120 && sy < LOGIC_H + 120) {
+            if (sx > -100 && sx < LOGIC_W + 100 && sy > -100 && sy < LOGIC_H + 100) {
                 ctx.drawImage(h.sprite, sx - h.sprite.width / 2, sy - h.sprite.height);
                 if (!h.task.done) {
                     ctx.fillStyle = 'rgba(255,220,126,0.9)';
@@ -911,7 +935,7 @@ function draw() {
         }
         for (const obj of objects) {
             const sx = obj.x - camera.x, sy = obj.y - camera.y;
-            if (sx > -90 && sx < LOGIC_W + 90 && sy > -100 && sy < LOGIC_H + 100) {
+            if (sx > -60 && sx < LOGIC_W + 60 && sy > -80 && sy < LOGIC_H + 80) {
                 ctx.drawImage(obj.sprite, sx - obj.sprite.width / 2, sy - obj.sprite.height);
             }
         }
